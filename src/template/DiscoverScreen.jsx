@@ -12,6 +12,10 @@ import LinearGradient from 'react-native-linear-gradient';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from './api';
+import {
+  extractVideos, formatVideos, sameVideos,
+  loadCachedFirstPage, saveFirstPage, prefetchThumbnails,
+} from './discoverCache';
 
 const WZ = {
   blue: '#1E9BD7', blueLight: '#E6F5FB',
@@ -35,8 +39,8 @@ const VideoCard = memo(({ item, index, onPress, showScore }) => {
   const opacity = useSharedValue(0);
 
   useEffect(() => {
-    scale.value   = withDelay(index * 25, withTiming(1,   { duration: 180 }));
-    opacity.value = withDelay(index * 25, withTiming(1,   { duration: 180 }));
+    scale.value   = withDelay(index * 8, withTiming(1,   { duration: 140 }));
+    opacity.value = withDelay(index * 8, withTiming(1,   { duration: 140 }));
   }, [index, scale, opacity]);
 
   const animStyle = useAnimatedStyle(() => ({
@@ -96,27 +100,18 @@ const DiscoverScreen = () => {
   const [isHireUser, setIsHireUser]       = useState(false);
 
   const userIdRef = useRef(null);
+  // True only while the silent background refresh of the cached first page is
+  // still allowed to replace the list. Any user action (category, search,
+  // scrolling for more) sets it to false so a late response can't overwrite it.
+  const silentRefreshValid = useRef(true);
 
-  const formatVideos = (list) =>
-    (Array.isArray(list) ? list : [])
-      .filter(v => v.thumbnail)
-      .map(v => ({
-        id:          v.id,
-        userId:      v.userId,
-        uri:         v.videoUrl || v.uri,
-        firstName:   v.firstname || v.firstName || '',
-        thumbnail:   v.thumbnail,
-        confidence:  v.confidence ?? null,
-        createdAt:   v.createdAt || null,
-        duration:    v.duration  || null,
-        link:        v.links     || null,
-        email:       v.email     || '',
-        phoneNumber: v.phoneNumber || v.phonenumber || '',
-      }));
-
-  const fetchVideos = useCallback(async (currentPage, category, reset = false) => {
-    if (currentPage === 0) setIsLoading(true);
-    else setLoadingMore(true);
+  // silent = refresh in the background without spinners/errors (used after the
+  // cached first page has already been shown).
+  const fetchVideos = useCallback(async (currentPage, category, reset = false, silent = false) => {
+    if (!silent) {
+      if (currentPage === 0) setIsLoading(true);
+      else setLoadingMore(true);
+    }
     try {
       const filters = {
         ...(CATEGORY_FILTERS[category] || {}),
@@ -124,9 +119,18 @@ const DiscoverScreen = () => {
         size: PAGE_SIZE,
       };
       const res = await apiClient.post('/api/videos/filter', filters);
-      const raw = Array.isArray(res.data?.videos) ? res.data.videos
-        : Array.isArray(res.data) ? res.data : [];
+      const raw = extractVideos(res);
       const formatted = formatVideos(raw);
+      if (currentPage === 0 && category === 'For you') {
+        saveFirstPage(formatted);
+        prefetchThumbnails(formatted);
+      }
+      if (silent) {
+        if (!silentRefreshValid.current) return; // user already moved on
+        setVideos(prev => (sameVideos(prev, formatted) ? prev : formatted));
+        setHasMore(raw.length >= PAGE_SIZE);
+        return;
+      }
       setVideos(prev =>
         currentPage === 0 || reset
           ? formatted
@@ -134,15 +138,22 @@ const DiscoverScreen = () => {
       );
       setHasMore(raw.length >= PAGE_SIZE);
     } catch (err) {
-      console.error('Discover fetch error:', err);
-      setHasMore(false);
+      if (silent) {
+        console.warn('Discover background refresh failed:', err?.message);
+      } else {
+        console.error('Discover fetch error:', err);
+        setHasMore(false);
+      }
     } finally {
-      setIsLoading(false);
-      setLoadingMore(false);
+      if (!silent) {
+        setIsLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, []);
 
   const runSearch = useCallback(async (text) => {
+    silentRefreshValid.current = false;
     if (!text.trim()) {
       setIsSearchMode(false);
       setPage(0);
@@ -171,6 +182,7 @@ const DiscoverScreen = () => {
   }, [activeCategory, fetchVideos]);
 
   const handleCategorySelect = (cat) => {
+    silentRefreshValid.current = false;
     setActiveCategory(cat);
     setSearchText('');
     setIsSearchMode(false);
@@ -181,6 +193,7 @@ const DiscoverScreen = () => {
 
   const handleLoadMore = () => {
     if (!loadingMore && hasMore && !searchText) {
+      silentRefreshValid.current = false;
       const next = page + 1;
       setPage(next);
       fetchVideos(next, activeCategory);
@@ -196,7 +209,22 @@ const DiscoverScreen = () => {
     AsyncStorage.getItem('jobOption').then(opt => {
       setIsHireUser(opt === 'Employer' || opt === 'Investor');
     });
-    fetchVideos(0, 'For you', true);
+    // Show the saved first page instantly (if any), then refresh it quietly.
+    let cancelled = false;
+    (async () => {
+      const cached = await loadCachedFirstPage();
+      if (cancelled) return;
+      if (cached) {
+        setVideos(cached);
+        setHasMore(true);
+        setIsLoading(false);
+        prefetchThumbnails(cached);
+        fetchVideos(0, 'For you', true, true);
+      } else {
+        fetchVideos(0, 'For you', true);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [fetchVideos]);
 
   const renderItem = useCallback(({ item: vid, index }) => (

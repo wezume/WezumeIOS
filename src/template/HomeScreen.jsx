@@ -162,6 +162,7 @@ const HomeScreen = () => {
   const [profileCompletion, setProfileCompletion] = useState(0);
   const [profileTags, setProfileTags] = useState([]);
   const [verificationStatus, setVerificationStatus] = useState(null);
+  const [verificationRequired, setVerificationRequired] = useState(false);
   const [resendSent, setResendSent] = useState(false);
   const [aiInsight, setAiInsight] = useState(null); // { headline, topTag, bottomTag }
 
@@ -173,6 +174,7 @@ const HomeScreen = () => {
         setVerificationStatus(d.verification_status);
         await AsyncStorage.setItem('verification_status', String(d.verification_status));
       }
+      setVerificationRequired(d.verification_required === true);
       const fields = [
         d.firstName || d.name,
         d.education,
@@ -357,6 +359,9 @@ const HomeScreen = () => {
   };
 
   const isVerified = verificationStatus === 'verified';
+  // Recruiters/investors/placement must verify; jobseekers can optionally verify from here.
+  const showVerifyUi = verificationRequired || verificationStatus === 'pending';
+  // Email verification only applies to recruiter / investor / placement-cell accounts.
 
   // Poll processing status when a video is still being processed
   useEffect(() => {
@@ -476,7 +481,7 @@ const HomeScreen = () => {
               ))}
             </View>
           )}
-          {isVerified ? (
+          {!showVerifyUi ? null : isVerified ? (
             <View style={styles.verifiedPill}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                 <MaterialIcons name="check-circle" size={13} color="#2CC6A1" />
@@ -517,7 +522,7 @@ const HomeScreen = () => {
             <TouchableOpacity
               onPress={() => {
                 const v = videosRef.current[0];
-                if (v) navigation.navigate('Test', { videoId: v.id, userId: v.userId });
+                if (v) navigation.navigate('Test', { videoId: v.id, userId: v.userId, thumbnailUrl: v.thumbnail });
               }}>
               <Text style={styles.insightCta}>See full review →</Text>
             </TouchableOpacity>

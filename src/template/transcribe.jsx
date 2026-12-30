@@ -5,7 +5,7 @@ import {
   Alert, Platform, StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute, useIsFocused } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Video from 'react-native-video';
 import LinearGradient from 'react-native-linear-gradient';
@@ -58,15 +58,17 @@ const apiService = {
     ),
 };
 
-const VideoPlayer = memo(({ uri }) => (
+// paused when the screen is not visible, so audio never plays behind another screen
+const VideoPlayer = memo(({ uri, paused }) => (
   <View style={styles.videoWrap}>
-    <Video source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" controls />
+    <Video source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" controls paused={paused} />
   </View>
 ));
 
 const TranscribeScreen = () => {
   const navigation  = useNavigation();
   const route       = useRoute();
+  const isFocused   = useIsFocused();
   const [user, setUser]           = useState({ userId: null });
   const [videoData, setVideoData] = useState({ uri: null, transcription: '', id: null, hasVideo: false });
   const [loading, setLoading]     = useState(true);
@@ -160,7 +162,11 @@ const TranscribeScreen = () => {
     }
   }, [user.userId, newTranscription]);
 
-  const goHome = useCallback(() => navigation.navigate('HomeScreen'), [navigation]);
+  // Go back to the tabs underneath instead of pushing a second copy on top of this screen
+  const goHome = useCallback(() => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.reset({ index: 0, routes: [{ name: 'HomeScreen' }] });
+  }, [navigation]);
 
   const goAIReview = useCallback(() => {
     navigation.navigate('Test', { videoId: videoData.id, userId: user.userId });
@@ -195,7 +201,7 @@ const TranscribeScreen = () => {
 
         {/* Video */}
         {videoData.hasVideo && videoData.uri && videoReady
-          ? <VideoPlayer uri={videoData.uri} />
+          ? <VideoPlayer uri={videoData.uri} paused={!isFocused} />
           : (
             <View style={styles.noVideoWrap}>
               <MaterialIcons name="videocam-off" size={52} color="rgba(255,255,255,0.35)" />

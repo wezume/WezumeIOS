@@ -149,10 +149,7 @@ const CameraPage = () => {
           if (video && video.path) {
             const recordingDuration = video.duration;
 
-            if (recordingDuration >= 30) {
-              setVideoPath(video.path);
-              setShowPreview(true);
-            } else {
+            if (recordingDuration < 30) {
               Alert.alert(
                 "Recording Too Short",
                 `Please record for at least 30 seconds. Your video was only ${Math.round(recordingDuration)} seconds.`,
@@ -160,6 +157,17 @@ const CameraPage = () => {
               );
               setVideoPath(null);
               setCurrentTimer(0);
+            } else if (recordingDuration > 65) {
+              Alert.alert(
+                "Recording Too Long",
+                "Please keep your video under 60 seconds.",
+                [{ text: "OK" }]
+              );
+              setVideoPath(null);
+              setCurrentTimer(0);
+            } else {
+              setVideoPath(video.path);
+              setShowPreview(true);
             }
           } else {
              console.error('Recording failed: No video object received.');
@@ -217,9 +225,14 @@ const CameraPage = () => {
       setUploadProgress(100);
 
       if (response.data?.id) {
+        // Home stays underneath so leaving Transcribe goes back to it (Transcribe unmounts,
+        // its player stops); the camera is still dropped from the history.
         navigation.reset({
-          index: 0,
-          routes: [{ name: 'Transcribe', params: { userId, videos: [response.data] } }],
+          index: 1,
+          routes: [
+            { name: 'HomeScreen' },
+            { name: 'Transcribe', params: { userId, videos: [response.data] } },
+          ],
         });
       } else {
         throw new Error('Unexpected server response.');

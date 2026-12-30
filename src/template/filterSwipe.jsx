@@ -1,3 +1,4 @@
+import getShareLink from './shareLink';
 import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
 import {
   View,
@@ -186,15 +187,21 @@ const VideoPlayer = memo(({ item, isActive, onLike, isLiked, loggedInUserRole })
 
   const handleShare = useCallback(async () => {
     try {
-      const shareLink = `${env.baseURL}/api/users/share?target=app://api/videos/user/${uri}/${id}`;
-
-      await Share.open({
+      const shareLink = `${await getShareLink(id, `${env.baseURL}/api/users/share?target=app://api/videos/user/${uri}/${id}`)}`;
+      const shareOptions = {
         title: 'Share User Video',
-        message: `Check out this video from ${firstName} on Wezume!`,
-        url: shareLink,
-      });
+        message: `Check out ${firstName}'s video resume on Wezume!\n${shareLink}`,
+      };
+      if (thumbnail) {
+        const localPath = `${RNFS.CachesDirectoryPath}/share_thumb_${id}.jpg`;
+        await RNFS.downloadFile({ fromUrl: thumbnail, toFile: localPath }).promise;
+        shareOptions.url = `file://${localPath}`;
+      } else {
+        shareOptions.url = shareLink;
+      }
+      await Share.open(shareOptions);
     } catch (error) {
-      if (error.code !== 'ECANCELLED') {
+      if (error.code !== 'ECANCELLED' && error?.message !== 'User did not share') {
         Alert.alert('Error', 'Could not share the video.');
       }
     }

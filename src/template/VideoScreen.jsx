@@ -1,3 +1,4 @@
+import getShareLink from './shareLink';
 import React, {useState, useEffect} from 'react';
 import {
   View,
@@ -28,7 +29,7 @@ const VideoScreen = () => {
   const route = useRoute();
   const isFocused = useIsFocused();
   const navigation = useNavigation();
-  const {videoUrl, videoId: routeVideoId} = route.params || {}; // Retrieve videoId from route params
+  const {videoUrl, videoId: routeVideoId, thumbnailUrl: routeThumbnailUrl} = route.params || {}; // Retrieve videoId from route params
   const [videoUri, setVideoUri] = useState(videoUrl || null); // 🔄 Initialize with videoUrl
   const [loading, setLoading] = useState(!videoUrl); // 🔄 Set loading based on videoUrl
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -47,6 +48,7 @@ const VideoScreen = () => {
   const [phoneNumber, setPhoneNumber] = useState();
   const [email, setEmail] = useState();
   const [userName, setUserName] = useState();
+  const [videoThumbnailUrl, setVideoThumbnailUrl] = useState(routeThumbnailUrl || null);
   
   const subtitlesUrl = `${env.baseURL}/api/videos/user/${videoId}/subtitles.srt`;
   const parseTimeToSeconds = timeStr => {
@@ -244,9 +246,7 @@ const VideoScreen = () => {
 
   const shareOption = async () => {
     try {
-      // Define the thumbnail URL
-      const thumbnailUrl =
-        'https://wezume.in/uploads/videos/shareThumbnail.jpg';
+      const thumbnailUrl = videoThumbnailUrl || 'https://wezume.in/uploads/videos/shareThumbnail.jpg';
       const localThumbnailPath = `${RNFS.CachesDirectoryPath}/thumbnail.jpg`;
 
       // Check if the URL is valid
@@ -266,7 +266,7 @@ const VideoScreen = () => {
       if (downloadResult.statusCode === 200) {
         const shareOptions = {
           title: 'Share User Video',
-          message: `Check out this video shared by ${firstName}\n\n${env.baseURL}/users/share?target=app://api/videos/user/${videoId}`,
+          message: `Check out this video shared by ${firstName}\n\n${await getShareLink(videoId, `${env.baseURL}/api/users/share?target=app://api/videos/user/${videoId}`)}`,
           url: `file://${localThumbnailPath}`, // Share the local thumbnail image
         };
 
@@ -370,6 +370,18 @@ const VideoScreen = () => {
         });
     };
 
+    const fetchThumbnail = async () => {
+      if (!videoId || videoThumbnailUrl) return;
+      try {
+        const response = await axios.get(`${env.baseURL}/api/videos/video/${videoId}`);
+        if (response.data?.thumbnail) {
+          setVideoThumbnailUrl(response.data.thumbnail);
+        }
+      } catch (error) {
+        console.error('Error fetching video thumbnail:', error);
+      }
+    };
+
     const fetchLikeCount = async () => {
       if (!videoId) return;
       try {
@@ -386,6 +398,7 @@ const VideoScreen = () => {
     };
 fetchPhoneNumber();
     fetchLikeCount();
+    fetchThumbnail();
   }, [videoId]); // Trigger only when videoId changes
 
 

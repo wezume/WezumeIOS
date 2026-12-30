@@ -1,3 +1,4 @@
+import getShareLink from './shareLink';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
@@ -242,7 +243,7 @@ const Home1 = () => {
       return;
     }
 
-    const shareLink = `${env.baseURL}/api/users/share?target=app://api/videos/user/${videoUri}/${videoId}`;
+    const shareLink = `${await getShareLink(videoId, `${env.baseURL}/api/users/share?target=app://api/videos/user/${videoUri}/${videoId}`)}`;
 
     try {
       // url must be the web link so recipients can tap it
@@ -266,8 +267,8 @@ const Home1 = () => {
       Alert.alert('Analysis Not Ready', 'Please wait until we finish processing your video.');
       return;
     }
-    navigation.navigate('Test', { videoId });
-  }, [videoId, navigation]);
+    navigation.navigate('Test', { videoId, thumbnailUrl: thumbnail });
+  }, [videoId, thumbnail, navigation]);
 
   // --- Effects ---
 

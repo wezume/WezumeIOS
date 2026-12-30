@@ -69,6 +69,12 @@ const VideoPlayer = memo(({ item, isActive, onLike, isLiked }) => {
 
   const [likeCount, setLikeCount] = useState(0);
   const [totalScore, setTotalScore] = useState(0);
+  const [canSeeScore, setCanSeeScore] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem('jobOption')
+      .then(r => setCanSeeScore(['employer', 'investor', 'placementdrive', 'academy'].includes((r || '').trim().toLowerCase())))
+      .catch(() => {});
+  }, []);
 
   const playPauseOpacity = useSharedValue(0);
   const likeHeartScale = useSharedValue(0);
@@ -237,13 +243,15 @@ const VideoPlayer = memo(({ item, isActive, onLike, isLiked }) => {
                   <Like name={'heart'} size={30} color={isLiked ? '#FF005E' : '#fff'} />
                   <Text style={styles.iconText}>{likeCount}</Text>
                 </AnimatedIconButton>
-                {/* <AnimatedIconButton onPress={() => navigation.navigate('ScoringScreen', { videoId: id, userId: videoOwnerId })}>
+                {/* {canSeeScore && (
+ <AnimatedIconButton onPress={() => navigation.navigate('ScoringScreen', { videoId: id, userId: videoOwnerId })}>
                   <Score name={'speedometer'} size={30} color={'#fff'} />
                   <Text style={styles.iconText}>{totalScore}</Text>
                 </AnimatedIconButton> */}
                 <AnimatedIconButton onPress={handleShare}>
                   <Shares name={'share'} size={30} color={'#fff'} />
                 </AnimatedIconButton>
+ )}
                  {/* <AnimatedIconButton onPress={handleCall}>
                   <Phone name={'phone-volume'} size={22} color={'#fff'} />
                 </AnimatedIconButton>
