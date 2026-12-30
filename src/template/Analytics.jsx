@@ -1,395 +1,187 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-    View,
-    Text,
-    TouchableOpacity,
-    StyleSheet,
-    ImageBackground,
-    ScrollView,
-    ActivityIndicator,
+  View, Text, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator,
+  RefreshControl, Dimensions, Platform, StatusBar,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import Back from 'react-native-vector-icons/AntDesign';
-import UserIcon from 'react-native-vector-icons/FontAwesome';
-import VideoIcon from 'react-native-vector-icons/Feather';
-import RecruiterIcon from 'react-native-vector-icons/FontAwesome5';
+import { PieChart } from 'react-native-chart-kit';
+import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import apiClient from './api';
 
-const Analytic = () => {
-    const navigation = useNavigation();
-    const [totalCounts, setTotalCounts] = useState({
-        videos: 0,
-        users: 0,
-        recruiters: 0,
-    });
-    const [users, setUsers] = useState([]);
-    const [recruiters, setRecruiters] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [countsError, setCountsError] = useState(false);
-    const [usersError, setUsersError] = useState(false);
-    const [recruitersError, setRecruitersError] = useState(false);
+// Admin analytics (pitch@wezume.com). One call: /api/admin/analytics.
 
-    const fetchData = async () => {
-        setLoading(true);
-        setCountsError(false);
-        setUsersError(false);
-        setRecruitersError(false);
-        
-        const countPromises = [
-            apiClient.get('/api/videos/video-count'),
-            apiClient.get('/api/users/signup-count'),
-            apiClient.get('/api/users/recruiters-count'),
-        ];
-        
-        const dataPromises = [
-            apiClient.get('/api/weekly-active-users'),
-            apiClient.get('/api/users/recruiters'),
-        ];
-        
-        try {
-            const [countsResults, dataResults] = await Promise.all([
-                Promise.allSettled(countPromises),
-                Promise.allSettled(dataPromises)
-            ]);
-            
-            if (countsResults[0].status === 'fulfilled' && countsResults[1].status === 'fulfilled' && countsResults[2].status === 'fulfilled') {
-                setTotalCounts({
-                    videos: countsResults[0].value.data,
-                    users: countsResults[1].value.data,
-                    recruiters: countsResults[2].value.data,
-                });
-            } else {
-                setCountsError(true);
-            }
-            
-            if (dataResults[0].status === 'fulfilled') {
-                setUsers(dataResults[0].value.data);
-            } else {
-                setUsersError(true);
-            }
-            
-            if (dataResults[1].status === 'fulfilled') {
-                setRecruiters(dataResults[1].value.data);
-            } else {
-                setRecruitersError(true);
-            }
+// Fixed categorical order (validated palette); "Others" is always gray and last.
+const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+const OTHERS_COLOR = '#A7B1BE';
+const MAX_SLICES = 8;
 
-        } catch (err) {
-            console.error('Unexpected error during data fetch:', err);
-            setCountsError(true);
-            setUsersError(true);
-            setRecruitersError(true);
-        } finally {
-            setLoading(false);
-        }
-    };
+const INK = '#0B1623';
+const INK2 = '#4A5A70';
+const CHART_SIZE = Math.min(200, Dimensions.get('window').width - 64);
 
-    useEffect(() => {
-        fetchData();
-    }, []);
+const TOTALS = [
+  ['users', 'Users'],
+  ['videos', 'Videos'],
+  ['recruiters', 'Recruiters & investors'],
+  ['placementCells', 'Placement cells'],
+  ['privateVideos', 'Private videos'],
+  ['signupsThisWeek', 'Signups this week'],
+];
 
-    const renderProgressBar = (count, max) => {
-        const progress = Math.min((count / max) * 100, 100);
-        let color = 'green';
-        if (count < max * 0.3) {
-            color = 'red';
-        } else if (count <= max * 0.7) {
-            color = 'orange';
-        }
+const CHARTS = [
+  ['userType', 'Users by type'],
+  ['role', 'Function (from what they said in their video)'],
+  ['degree', 'Degree'],
+  ['industry', 'Industry'],
+  ['videoStatus', 'Video status'],
+];
 
-        return (
-            <View style={styles.progressBarContainer}>
-                <View style={[styles.progressBar, { width: `${progress}%`, backgroundColor: color }]} />
-            </View>
-        );
-    };
+// Keeps the largest slices, folds the rest (and any "Others") into one gray slice at the end.
+const toSlices = (rows = []) => {
+  const others = rows.filter(r => r.label === 'Others').reduce((s, r) => s + r.count, 0);
+  const named = rows.filter(r => r.label !== 'Others' && r.count > 0);
+  const kept = named.slice(0, others > 0 || named.length > MAX_SLICES ? MAX_SLICES - 1 : MAX_SLICES);
+  const rest = named.slice(kept.length).reduce((s, r) => s + r.count, 0) + others;
+  const slices = kept.map((r, i) => ({ label: r.label, count: r.count, color: SERIES[i] }));
+  if (rest > 0) slices.push({ label: 'Others', count: rest, color: OTHERS_COLOR });
+  return slices;
+};
 
-    if (loading) {
-        return (
-            <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color="#4a90e2" />
-                <Text style={styles.loadingText}>Loading analytics...</Text>
-            </View>
-        );
-    }
-    
-    return (
-        <View style={styles.mainContainer}>
-            <ImageBackground source={require('./assets/login.jpg')} style={styles.backgroundImage}>
-                <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-                    <Back name={'leftcircle'} size={24} color="#ffffff" />
-                </TouchableOpacity>
-            </ImageBackground>
-
-            <ScrollView style={styles.scrollContainer}>
-                <View style={styles.analyticsCard}>
-                    <Text style={styles.cardTitle}>Platform Overview</Text>
-                    {countsError ? (
-                        <Text style={styles.partialErrorText}>Failed to load platform counts.</Text>
-                    ) : (
-                        <>
-                            <View style={styles.progressItem}>
-                                <View style={styles.progressHeader}>
-                                    <View style={styles.progressLabelContainer}>
-                                        <UserIcon name="user" size={16} color="#4a90e2" />
-                                        <Text style={styles.progressLabel}>Users</Text>
-                                    </View>
-                                    <Text style={styles.progressCount}>{totalCounts.users}/1k</Text>
-                                </View>
-                                {renderProgressBar(totalCounts.users, 1000)}
-                            </View>
-
-                            <View style={styles.progressItem}>
-                                <View style={styles.progressHeader}>
-                                    <View style={styles.progressLabelContainer}>
-                                        <VideoIcon name="video" size={16} color="#4a90e2" />
-                                        <Text style={styles.progressLabel}>Videos</Text>
-                                    </View>
-                                    <Text style={styles.progressCount}>{totalCounts.videos}/1K</Text>
-                                </View>
-                                {renderProgressBar(totalCounts.videos, 1000)}
-                            </View>
-
-                            <View style={styles.progressItem}>
-                                <View style={styles.progressHeader}>
-                                    <View style={styles.progressLabelContainer}>
-                                        <RecruiterIcon name="user-tie" size={16} color="#4a90e2" />
-                                        <Text style={styles.progressLabel}>Recruiters</Text>
-                                    </View>
-                                    <Text style={styles.progressCount}>{totalCounts.recruiters}/1K</Text>
-                                </View>
-                                {renderProgressBar(totalCounts.recruiters, 1000)}
-                            </View>
-                        </>
-                    )}
-                </View>
-
-                <View style={styles.logCard}>
-                    <Text style={styles.cardTitle}>User Activity Log</Text>
-                    {usersError ? (
-                        <Text style={styles.partialErrorText}>Failed to load user activity log.</Text>
-                    ) : (
-                        <>
-                            <View style={styles.tableHeader}>
-                                <Text style={[styles.tableHeaderText, { flex: 1.5 }]}>User ID</Text>
-                                <Text style={[styles.tableHeaderText, { flex: 2.5 }]}>Name</Text>
-                                <Text style={[styles.tableHeaderText, { flex: 2 }]}>Job</Text>
-                                <Text style={[styles.tableHeaderText, { flex: 2 }]}>Active Time</Text>
-                            </View>
-                            <ScrollView style={styles.tableBody}>
-                                {users.map((item, index) => (
-                                    <View key={item.userId} style={[styles.tableRow, index % 2 !== 0 && styles.tableRowAlt]}>
-                                        <Text style={[styles.tableCell, { flex: 1.5 }]}>{item.userId}</Text>
-                                        <Text style={[styles.tableCell, { flex: 2.5 }]}>{item.name}</Text>
-                                        <Text style={[styles.tableCell, { flex: 2 }]}>{item.jobOption}</Text>
-                                        <Text style={[styles.tableCell, { flex: 2 }]}>{item.formattedTime}</Text>
-                                    </View>
-                                ))}
-                            </ScrollView>
-                        </>
-                    )}
-                </View>
-
-                <View style={styles.logCard}>
-                    <Text style={styles.cardTitle}>Recruiter Log</Text>
-                    {recruitersError ? (
-                        <Text style={styles.partialErrorText}>Failed to load recruiter log.</Text>
-                    ) : (
-                        <>
-                            <View style={styles.tableHeader}>
-                                <Text style={[styles.tableHeaderText, { flex: 1.5 }]}>Recruiter ID</Text>
-                                <Text style={[styles.tableHeaderText, { flex: 2.5 }]}>Name</Text>
-                                <Text style={[styles.tableHeaderText, { flex: 2 }]}>Job</Text>
-                                <Text style={[styles.tableHeaderText, { flex: 2 }]}>Company</Text>
-                            </View>
-                            <ScrollView style={styles.tableBody}>
-                                {recruiters.map((item, index) => (
-                                    <View key={item.id} style={[styles.tableRow, index % 2 !== 0 && styles.tableRowAlt]}>
-                                        <Text style={[styles.tableCell, { flex: 1.5 }]}>{item.id}</Text>
-                                        <Text style={[styles.tableCell, { flex: 2.5 }]}>{item.firstName}</Text>
-                                        <Text style={[styles.tableCell, { flex: 2 }]}>{item.jobOption}</Text>
-                                        <Text style={[styles.tableCell, { flex: 2 }]}>{item.currentEmployer}</Text>
-                                    </View>
-                                ))}
-                            </ScrollView>
-                        </>
-                    )}
-                </View>
-                
-                <TouchableOpacity onPress={fetchData} style={styles.bottomRetryButton}>
-                    <Text style={styles.bottomRetryText}>Refresh Data</Text>
-                </TouchableOpacity>
-            </ScrollView>
+const PieCard = ({ title, rows }) => {
+  const slices = toSlices(rows);
+  const total = slices.reduce((s, r) => s + r.count, 0);
+  if (total === 0) return null;
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      <View style={styles.pieWrap}>
+        <PieChart
+          data={slices.map(s => ({ name: s.label, population: s.count, color: s.color }))}
+          width={CHART_SIZE}
+          height={CHART_SIZE}
+          accessor="population"
+          backgroundColor="transparent"
+          paddingLeft={String(CHART_SIZE / 4)}
+          hasLegend={false}
+          chartConfig={{ color: () => INK }}
+        />
+      </View>
+      {slices.map(s => (
+        <View key={s.label} style={styles.legendRow}>
+          <View style={[styles.swatch, { backgroundColor: s.color }]} />
+          <Text style={styles.legendLabel} numberOfLines={1}>{s.label}</Text>
+          <Text style={styles.legendValue}>{s.count}</Text>
+          <Text style={styles.legendPct}>{Math.round((s.count / total) * 100)}%</Text>
         </View>
-    );
+      ))}
+    </View>
+  );
+};
+
+const AnalyticScreen = () => {
+  const navigation = useNavigation();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await apiClient.get('/api/admin/analytics');
+      setData(res.data);
+      setError(null);
+    } catch (e) {
+      setError(e?.response?.status === 403 ? 'Analytics is for the admin account only.' : 'Could not load analytics.');
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  }, [load]);
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <MaterialIcons name="arrow-back" size={22} color={INK} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Analytics</Text>
+      </View>
+
+      {!data && !error ? (
+        <ActivityIndicator size="large" color="#1E9BD7" style={{ marginTop: 60 }} />
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+          {error && <Text style={styles.error}>{error}</Text>}
+
+          {data && (
+            <>
+              <View style={styles.tiles}>
+                {TOTALS.map(([key, label]) => (
+                  <View key={key} style={styles.tile}>
+                    <Text style={styles.tileValue}>{data.totals?.[key] ?? 0}</Text>
+                    <Text style={styles.tileLabel}>{label}</Text>
+                  </View>
+                ))}
+              </View>
+
+              {CHARTS.map(([key, title]) => (
+                <PieCard key={key} title={title} rows={data.charts?.[key]} />
+              ))}
+
+              {data.topActive?.length > 0 && (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Most active this week</Text>
+                  {data.topActive.map((u, i) => (
+                    <View key={i} style={styles.legendRow}>
+                      <Text style={styles.legendLabel} numberOfLines={1}>{(u.name || '').trim()}</Text>
+                      <Text style={styles.legendPct}>{u.jobOption}</Text>
+                      <Text style={styles.legendValue}>{u.activeTime}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </>
+          )}
+        </ScrollView>
+      )}
+    </View>
+  );
 };
 
 const styles = StyleSheet.create({
-    mainContainer: {
-        flex: 1,
-        backgroundColor: '#f0f4f7', // Lighter, more modern gray
-    },
-    backgroundImage: {
-        height: 150,
-        justifyContent: 'flex-start',
-        paddingTop: 50,
-        paddingLeft: 20,
-    },
-    backButton: {
-        width: 40,
-        height: 40,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    scrollContainer: {
-        flex: 1,
-        padding: 15,
-        marginTop: -30,
-    },
-    analyticsCard: {
-        backgroundColor: '#ffffff',
-        borderRadius: 12,
-        padding: 20,
-        marginBottom: 20,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 10,
-        elevation: 6,
-    },
-    logCard: {
-        backgroundColor: '#ffffff',
-        borderRadius: 12,
-        padding: 15,
-        marginBottom: 20,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 10,
-        elevation: 6,
-    },
-    cardTitle: {
-        fontSize: 20,
-        fontWeight: '700',
-        color: '#2c3e50', // Darker text for better contrast
-        marginBottom: 15,
-    },
-    progressItem: {
-        marginBottom: 15,
-    },
-    progressHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 8,
-    },
-    progressLabelContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-    },
-    progressLabel: {
-        color: '#5c5c5c', // Neutral gray for labels
-        fontSize: 15,
-        fontWeight: '600',
-    },
-    progressCount: {
-        color: '#5c5c5c',
-        fontSize: 15,
-        fontWeight: '600',
-    },
-    progressBarContainer: {
-        height: 8,
-        backgroundColor: '#e9eef2', // Lighter bar background
-        borderRadius: 4,
-        overflow: 'hidden',
-    },
-    progressBar: {
-        height: '100%',
-        borderRadius: 4,
-    },
-    tableHeader: {
-        flexDirection: 'row',
-        backgroundColor: '#f8f9fa', // Lighter header
-        paddingVertical: 10,
-        paddingHorizontal: 5,
-        borderTopLeftRadius: 6,
-        borderTopRightRadius: 6,
-    },
-    tableHeaderText: {
-        fontWeight: '700',
-        color: '#4a90e2', // Brand color for headers
-        textAlign: 'center',
-    },
-    tableBody: {
-        maxHeight: 250,
-    },
-    tableRow: {
-        flexDirection: 'row',
-        paddingVertical: 12,
-        paddingHorizontal: 5,
-        borderBottomWidth: 1,
-        borderBottomColor: '#ebebeb', // Lighter border
-    },
-    tableRowAlt: {
-        backgroundColor: '#fefefe',
-    },
-    tableCell: {
-        color: '#34495e', // Darker cell text
-        fontSize: 12,
-        textAlign: 'center',
-    },
-    loadingContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#f0f4f7',
-    },
-    loadingText: {
-        marginTop: 10,
-        fontSize: 16,
-        color: '#5c5c5c',
-    },
-    partialErrorText: {
-        color: '#e74c3c', // Red for errors
-        fontSize: 14,
-        textAlign: 'center',
-        padding: 10,
-    },
-    bottomRetryButton: {
-        backgroundColor: '#4a90e2',
-        paddingVertical: 12,
-        borderRadius: 8,
-        alignItems: 'center',
-        marginTop: 20,
-        shadowColor: '#4a90e2',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.2,
-        shadowRadius: 5,
-        elevation: 8,
-        marginBottom:'10%',
-    },
-    bottomRetryText: {
-        color: '#fff',
-        fontSize: 16,
-        fontWeight: 'bold',
-    },
-    errorContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#f0f4f7',
-    },
-    errorText: {
-        fontSize: 16,
-        color: '#e74c3c',
-        marginBottom: 10,
-    },
-    retryButton: {
-        color: '#4a90e2',
-        textDecorationLine: 'underline',
-        fontWeight: 'bold',
-    },
+  container: {
+    flex: 1, backgroundColor: '#F4F8FC',
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 50,
+  },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10 },
+  backBtn: { padding: 6, marginRight: 6 },
+  headerTitle: { fontSize: 20, fontWeight: '800', color: INK },
+  scroll: { padding: 16, paddingBottom: 40 },
+  error: { color: '#C0392B', textAlign: 'center', marginVertical: 20 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  tile: {
+    width: '48%', backgroundColor: '#fff', borderRadius: 14, padding: 14, marginBottom: 12,
+    borderWidth: 1, borderColor: '#E5ECF3',
+  },
+  tileValue: { fontSize: 24, fontWeight: '800', color: INK },
+  tileLabel: { fontSize: 12, color: INK2, marginTop: 2 },
+  card: {
+    backgroundColor: '#fff', borderRadius: 16, padding: 16, marginTop: 4, marginBottom: 12,
+    borderWidth: 1, borderColor: '#E5ECF3',
+  },
+  cardTitle: { fontSize: 15, fontWeight: '700', color: INK, marginBottom: 6 },
+  pieWrap: { alignItems: 'center', marginVertical: 4 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 5 },
+  swatch: { width: 12, height: 12, borderRadius: 3, marginRight: 8 },
+  legendLabel: { flex: 1, fontSize: 13, color: INK },
+  legendValue: { fontSize: 13, fontWeight: '700', color: INK, marginLeft: 8, minWidth: 36, textAlign: 'right' },
+  legendPct: { fontSize: 12, color: INK2, marginLeft: 8, minWidth: 36, textAlign: 'right' },
 });
 
-export default Analytic;
+export default AnalyticScreen;
