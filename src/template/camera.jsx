@@ -217,8 +217,10 @@ const CameraPage = () => {
         headers: { 'Content-Type': 'multipart/form-data' },
         timeout: 300000, // 5 min — FFmpeg compress+watermark can take 1-3 min on large HEVC videos
         onUploadProgress: (progressEvent) => {
+          // Android reports bytes handed to the network layer, not bytes received, so hold
+          // below 100% until the server answers.
           const percent = (progressEvent.loaded / progressEvent.total) * 100;
-          setUploadProgress(percent);
+          setUploadProgress(Math.min(95, percent));
         },
       });
 
@@ -281,6 +283,7 @@ const CameraPage = () => {
         ref={cameraRef}
         device={device}
         format={format}
+        videoBitRate={2} // Mbps: ~7 MB per 30 s; the server re-compresses anyway, so uploads are 2-3x faster
         fps={24}
         isActive={true}
         style={StyleSheet.absoluteFill}
@@ -362,7 +365,7 @@ const CameraPage = () => {
                 <ActivityIndicator size="large" color="#fff" />
             )}
             <Text style={styles.upload.text}>
-              {uploadProgress < 100 ? 'Uploading video...' : 'Processing video...'}
+              {uploadProgress < 100 ? 'Uploading video...' : 'Upload complete'}
             </Text>
         </View>
       )}
