@@ -12,7 +12,20 @@
   // They will be passed down to the ViewController used by React Native.
   self.initialProps = @{};
 
-  return [super application:application didFinishLaunchingWithOptions:launchOptions];
+  // React Native is started from SceneDelegate once iOS gives us a window scene
+  // (startReactNativeInScene:launchOptions: below), not here.
+  return YES;
+}
+
+- (void)startReactNativeInScene:(UIWindowScene *)scene launchOptions:(NSDictionary *)launchOptions
+{
+  if (self.rootViewFactory != nil) return; // already started
+  // React Native's own setup: creates the root view and a window.
+  [super application:UIApplication.sharedApplication didFinishLaunchingWithOptions:launchOptions];
+  // Attach that window to the scene and show it.
+  self.window.windowScene = scene;
+  self.window.frame = scene.coordinateSpace.bounds;
+  [self.window makeKeyAndVisible];
 }
 
 - (NSURL *)sourceURLForBridge:(RCTBridge *)bridge
